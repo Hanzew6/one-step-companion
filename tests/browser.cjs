@@ -37,7 +37,7 @@ const click=async(p,a)=>{if(['tomorrow','overdue','reset'].includes(a)&&!await p
    await click(p,'finish');assert.match(await p.locator('#work-title').textContent(),/已找到/);
    assert.equal((await saved(p)).tasks[0].index,0);
    const titles=[];for(let i=0;i<2;i++){await click(p,'help');titles.push(await p.locator('.suggestion h3').textContent());await click(p,'adopt');await click(p,'finish');}
-   assert.notEqual(titles[0],titles[1]);await click(p,'help');assert.equal(await p.locator('[data-action="adopt"]').count(),0);assert.match(await p.locator('#work-area').textContent(),/老师|同学/);
+   assert.notEqual(titles[0],titles[1]);await click(p,'help');assert.equal(await p.locator('[data-action="adopt"]').count(),0);assert.match(await p.locator('#work-title').textContent(),/找人聊聊/);assert(await p.locator('[data-action="rest"]').isVisible());assert.equal((await saved(p)).tasks[0].index,0);
   });
   await check('rest begins inline, returns directly and remains independent for a preview or empty list',async()=>{
    const p=await page();await click(p,'rest');assert.equal(await p.locator('.rest-panel').count(),1);assert.equal((await saved(p)).selected,null);
@@ -60,10 +60,10 @@ const click=async(p,a)=>{if(['tomorrow','overdue','reset'].includes(a)&&!await p
    await p.locator('#resume-note').fill('<img src=x onerror=alert(1)> 从第二句继续');await click(p,'save-note');
    await p.reload();await click(p,'tomorrow');assert.match(await p.locator('#work-area').textContent(),/从第二句继续/);assert.equal(await p.locator('#work-area img').count(),0);
    await click(p,'begin');assert.equal((await saved(p)).tasks[0].stoppedOn,null);assert.equal((await saved(p)).tasks[0].index,0);
-   await click(p,'pick:reading');await click(p,'pick:stats');assert.match(await p.locator('#work-area').textContent(),/从第二句继续/);
+   await click(p,'leave-step');await click(p,'pick:reading');await click(p,'pick:stats');assert.match(await p.locator('#work-area').textContent(),/从第二句继续/);
   });
   await check('optional capacity annotates the existing list and adding a task never switches selected work',async()=>{
-   const p=await page();await click(p,'pick:reading');await click(p,'begin');
+   const p=await page();await click(p,'pick:reading');await click(p,'begin');await click(p,'leave-step');
    await click(p,'add');await click(p,'confirm-add');assert.equal((await saved(p)).selected,'reading');assert.match(await p.locator('#work-context').textContent(),/阅读/);
    assert.equal(await p.locator('.task-row').count(),3);assert.equal(await p.locator('.task-row[data-id="paper"] .recommend-tag').count(),1);
    for(const capacity of [15,30,60]){await click(p,'plan');await click(p,'capacity:'+capacity);assert.equal(await p.locator('.block-time').count(),capacity===15?1:2);}
@@ -72,16 +72,16 @@ const click=async(p,a)=>{if(['tomorrow','overdue','reset'].includes(a)&&!await p
   });
   await check('range disk changes; manual timer excludes rest and never completes work',async()=>{
    const p=await page(undefined,true);await click(p,'estimate');await click(p,'range:1,2');
-   assert.equal(await p.locator('.estimate-dial').getAttribute('data-range'),'1,2');await click(p,'begin');await click(p,'more');await click(p,'option:timer');
+   assert.equal(await p.locator('.estimate-dial').getAttribute('data-range'),'1,2');await click(p,'begin');
    await click(p,'timer-start');await p.clock.fastForward(185000);assert.match(await p.locator('#elapsed-time').textContent(),/3 分/);assert(await p.locator('#time-overrun').isVisible());
-   const before=(await saved(p)).tasks[0].index;await click(p,'rest');await p.clock.fastForward(120000);await click(p,'return');await click(p,'more');await click(p,'option:timer');
+   const before=(await saved(p)).tasks[0].index;await click(p,'rest');await p.clock.fastForward(120000);await click(p,'return');
    assert.match(await p.locator('#elapsed-time').textContent(),/3 分/);assert.equal((await saved(p)).tasks[0].index,before);
-   await click(p,'option:note');await p.locator('#resume-note').fill('这段还在编辑');await p.clock.fastForward(65000);assert.equal(await p.locator('#resume-note').inputValue(),'这段还在编辑');
+   await click(p,'leave-step');await p.locator('#resume-note').fill('这段还在编辑');await p.clock.fastForward(65000);assert.equal(await p.locator('#resume-note').inputValue(),'这段还在编辑');
   });
   await check('three actions retain the unfinished assignment and overview is inline',async()=>{
    const p=await page();for(let i=0;i<3;i++){await click(p,'begin');await click(p,'finish');}
    assert.equal(await p.locator('.demo-boundary').count(),1);assert.equal(await p.locator('[data-action="finish"]').count(),0);assert.equal(await p.locator('.task-row').count(),2);
-   await click(p,'more');await click(p,'option:overview');assert.match(await p.locator('#option-panel').textContent(),/未标记完成或提交/);
+   assert.match(await p.locator('.task-details').textContent(),/未标记完成或提交/);
   });
   await check('legacy route states map to inline content without losing notes or task identity',async()=>{
    for(const view of ['today','step','help','pause','overview','support','activity','recover']){
@@ -95,8 +95,8 @@ const click=async(p,a)=>{if(['tomorrow','overdue','reset'].includes(a)&&!await p
   });
   await check('an unfinished started step remains completable after day change and an old today reload',async()=>{
    let s=M.transition(M.initialState(),{type:'OPEN',id:'stats'});s=M.transition(s,{type:'BEGIN'});s.view='today';
-   const p=await page(s);await click(p,'finish');assert.equal((await saved(p)).tasks[0].index,1);
-   await click(p,'begin');await click(p,'tomorrow');await click(p,'finish');assert.equal((await saved(p)).tasks[0].index,2);
+   const p=await page(s);await click(p,'enter-step');await click(p,'finish');assert.equal((await saved(p)).tasks[0].index,1);
+   await click(p,'begin');await click(p,'leave-step');await click(p,'tomorrow');await click(p,'enter-step');await click(p,'finish');assert.equal((await saved(p)).tasks[0].index,2);
   });
   await check('small widths, long assistance, rest and keyboard focus remain reachable',async()=>{
    const p=await page();await click(p,'add');await click(p,'confirm-add');await click(p,'pick:paper');

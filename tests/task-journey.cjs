@@ -16,7 +16,7 @@ const base=process.env.PET_DEMO_URL||'http://tasks.test/index.html';
    const errors=[];p.on('pageerror',err=>errors.push(err.message));
    await p.goto(standalone?new URL('tasks.html',base).href:base);
    const button=(name)=>p.getByRole('button',{name,exact:true});
-   if(!standalone)await button('我的任务').click();
+   if(!standalone){await p.locator('#pet-character').click();await p.locator('.popup-tabs [data-pet=open]').click();}
    const heading=p.locator('#work-title');
    async function primaryInView(name){
     const el=button(name);
@@ -30,12 +30,14 @@ const base=process.env.PET_DEMO_URL||'http://tasks.test/index.html';
    await p.getByRole('button',{name:/课程阅读.*截止/}).click();
    await primaryInView('开始这一小步 →');
    assert.match(await p.locator('#work-context').innerText(),/课程阅读/);
-   await button('换作业').click();
-   assert(await p.locator('#today-title').evaluate(el=>el===document.activeElement));
+   if(standalone)await button('换任务').click();
+   else{await p.locator('.popup-tabs [data-pet=open]').click();assert.equal(await p.locator('#work-area').count(),0);}
+   if(standalone)assert(await p.locator('#today-title').evaluate(el=>el===document.activeElement));
    await p.getByRole('button',{name:/课程阅读.*截止/}).click();
    await button('开始这一小步 →').click();
    await primaryInView('标记这一步完成');
-   assert.match(await p.locator('.doing-hint').innerText(),/在作业里/);
+   assert.match(await heading.innerText(),/找到这次要读的文章/);
+   assert(await p.locator('.step-timer').isVisible());
    await button('卡住了').click();
    await button('没看懂').click();
    const suggested=await p.locator('.suggestion h3').innerText();
@@ -54,7 +56,7 @@ const base=process.env.PET_DEMO_URL||'http://tasks.test/index.html';
    await button('EN').click();
    assert(!/[\u3400-\u9fff]/.test(await p.locator('#app').innerText()));
    await button('Mark this step done').click();
-   assert.match(await p.locator('.kicker').innerText(),/Demo step 1\/3/);
+   assert.match(await p.locator('.kicker').innerText(),/Step 1 of 3/);
    await p.locator('[data-action=help]').click();
    await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    await primaryInView('Start this smaller action');
