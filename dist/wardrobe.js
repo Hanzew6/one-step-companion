@@ -32,11 +32,6 @@
   window.PetWardrobe={key,goods,read,balance,decorate,paint};
   if (!document.body.dataset.petDemo) return;
   function refresh(){
-    const pet=window.OneStepCompanion;
-    const state=pet.snapshot(), task=OneStep.displayedTask(state);
-    document.getElementById('desk-level').textContent='Lv.'+OneStep.growth(state).level;
-    const deskTask=document.getElementById('desk-task');
-    deskTask.textContent=['activity','support','recover'].includes(state.view)?'正在休息，随时可以回来。':task?'当前作业 · '+OneStep.CATALOG[task.id].short:'';
     let worn={};
     try { worn=read().worn; } catch {}
     decorate(document.querySelector('#pet-character .wardrobe-layer'),worn,document.getElementById('pet-widget').dataset.mood||'idle');

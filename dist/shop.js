@@ -9,9 +9,13 @@
     noticeTimer=setTimeout(()=>{$('shop-notice').textContent='';},3500);
   }
   const from=new URLSearchParams(location.search).get('from');
+  if(from==='app'){
+    $('shop-back').href='app.html';
+    $('shop-back').textContent='← 返回 App';
+  }
   if(from==='tasks'||from==='list'){
     $('shop-back').href=from==='list'?'tasks.html':'index.html#tasks';
-    $('shop-back').textContent='← 返回我的任务';
+    $('shop-back').textContent='← 返回任务清单';
   }
   function stock(item,growth,closet){
     if(closet.worn[item.slot]===item.id)return '已穿戴';

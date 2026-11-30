@@ -55,6 +55,40 @@
   const freshTiming = () => ({ elapsedMs: 0, runningSince: null, visible: false });
   const continuity = () => ({note:'',stoppedOn:null,lastDone:'',remainder:null,helpAttempts:0,auxLevel:0});
   const entry = id => ({ id, index: 0, aux: null, started: false, touched: false, estimate: null, timing: freshTiming(), ...continuity() });
+  // A "plan" is an assignment the student added: its own steps, which they can edit.
+  const MINUTES = [10,15,20,25,30,45];
+  const total = task => task?.plan ? task.plan.steps.length : 3;
+  const finished = task => !!task && task.index >= total(task) && !task.aux;
+  const planInfo = task => ({id:task.id,title:task.plan.title,short:task.plan.title,course:task.plan.course,due:task.plan.due,icon:'paper'});
+  function info(state, id) {
+    const task = state?.tasks.find(t => t.id === id);
+    return task?.plan ? planInfo(task) : CATALOG[id];
+  }
+  // A planned assignment is worth 30 XP in total, shared across the steps the student does.
+  function planCredit(task) {
+    const left = task.plan.steps.length - task.plan.skipped;
+    return left > 0 ? Math.min(30, Math.round(Math.max(0, task.index - task.plan.skipped) * 30 / left)) : 0;
+  }
+  const text = (value, max, min = 0) => typeof value === 'string' && value.length >= min && value.length <= max;
+  const int = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+  function validSteps(steps) {
+    if (!Array.isArray(steps) || !int(steps.length,1,60)) return false;
+    const ids = new Set();
+    return steps.every(x => {
+      if (!x || !text(x.id,12,1) || !/^[a-z0-9]+$/.test(x.id) || ids.has(x.id)) return false;
+      ids.add(x.id);
+      return (x.key === null || text(x.key,12,1)) && text(x.title,120,1) && text(x.small,120) && int(x.minutes,1,120) && int(x.phase,0,4);
+    });
+  }
+  function validPlan(p) {
+    return !!p && text(p.title,60,1) && text(p.course,40) && (p.words === null || int(p.words,1,99999)) && validDate(p.due) &&
+      text(p.time,5,5) && /^([01]\d|2[0-3]):[0-5]\d$/.test(p.time) && int(p.length,1,120) && int(p.rest,0,60) &&
+      [null,'easy','some','hard'].includes(p.difficulty) && ['none','read','sources','draft'].includes(p.progress) &&
+      (p.hours === 'estimate' || (Number.isFinite(p.hours) && p.hours > 0 && p.hours <= 100)) && validSteps(p.steps) && int(p.skipped,0,p.steps.length);
+  }
+  const copySteps = steps => steps.map(({id,key,title,small,minutes,phase}) => ({id,key,title,small,minutes,phase}));
+  const copyPlan = ({title,course,words,due,time,length,rest,difficulty,progress,hours,skipped,steps}) =>
+    ({title,course,words,due,time,length,rest,difficulty,progress,hours,skipped,steps:copySteps(steps)});
   const validRange = range => Array.isArray(range) && range.length === 2 && RANGES.some(r=>r[0]===range[0]&&r[1]===range[1]);
   const validTime = value => Number.isSafeInteger(value) && value >= 0;
   const LEVEL_XP = [0,10,30,60,90];
@@ -62,20 +96,24 @@
     const credits = {};
     for (const id of Object.keys(CATALOG)) {
       const saved = state.petCredits?.[id];
-      const fromSteps = (state.tasks.find(task => task.id === id)?.index || 0) * 10;
-      credits[id] = Math.max(fromSteps, Number.isInteger(saved) && saved >= 0 && saved <= 30 && saved % 5 === 0 ? saved : 0);
+      const task = state.tasks.find(t => t.id === id);
+      // An added assignment earns XP only when a step is finished, so editing its list earns nothing.
+      const fromSteps = task?.plan ? 0 : (task?.index || 0) * 10;
+      // Planned assignments earn uneven amounts, so only the others need multiples of five.
+      credits[id] = Math.max(fromSteps, int(saved,0,30) && (id === 'paper' || saved % 5 === 0) ? saved : 0);
     }
     return credits;
   }
   function growth(state) {
     const xp = Object.values(creditsFor(state)).reduce((total,value)=>total+value,0);
     const level = LEVEL_XP.filter(threshold=>xp>=threshold).length;
-    return {xp,level,earned:xp/5,next:LEVEL_XP[level] ?? null};
+    return {xp,level,earned:Math.floor(xp/5),next:LEVEL_XP[level] ?? null};
   }
   const validDate = value => typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && value>='2026-11-01' && value<='2099-12-31' && Number.isFinite(Date.parse(value+'T12:00:00Z')) && new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value;
   function estimate(state, id) {
     const task=state.tasks.find(t=>t.id===id);
     if(!task) return [2,4];
+    if(task.plan && !task.aux) { const m=task.plan.steps[Math.min(task.index,total(task)-1)].minutes; return [m,m]; }
     return task.estimate || (task.aux ? [1,2] : [[2,4],[2,4],[5,10],[10,15]][task.index]);
   }
   // Time is manually tracked elapsed time, never proof of attention or completion.
@@ -92,21 +130,21 @@
     return { version: 1, date: '2026-11-01', tasks: [entry('stats'), entry('reading')], selected: null, view: 'today', support: null, supportTask:null, dailyPlan:null, petCredits:{paper:0,stats:0,reading:0} };
   }
   function orderedTasks(state) {
-    return state.tasks.map((task, order) => ({ ...CATALOG[task.id], ...task, order }))
+    return state.tasks.map((task, order) => ({ ...info(state,task.id), ...task, order }))
       .sort((a, b) => a.due.localeCompare(b.due) || a.order - b.order);
   }
   function dailyAdvice(state) {
     const plan=state.dailyPlan;
     if(!plan || plan.date!==state.date) return null;
     const budgets={15:[10],30:[15,10],60:[25,25]}[plan.capacity];
-    const ordered=orderedTasks(state),eligible=ordered.filter(t=>t.index<3&&t.stoppedOn!==state.date);
+    const ordered=orderedTasks(state),eligible=ordered.filter(t=>t.index<total(t)&&t.stoppedOn!==state.date);
     const blocks=eligible.slice(0,budgets.length).map((t,i)=>({id:t.id,minutes:budgets[i]}));
     const buffer=plan.capacity===60?10:5;
     return {capacity:plan.capacity,blocks,buffer,free:plan.capacity-buffer-blocks.reduce((n,b)=>n+b.minutes,0),
-      excluded:ordered.filter(t=>!blocks.some(b=>b.id===t.id)).map(t=>({id:t.id,reason:t.stoppedOn===state.date?'今天已停下':t.index===3?'已到示例边界':'留到之后再安排'}))};
+      excluded:ordered.filter(t=>!blocks.some(b=>b.id===t.id)).map(t=>({id:t.id,reason:t.stoppedOn===state.date?'今天已停下':t.index>=total(t)?(t.plan?'步骤都做完了':'已到示例边界'):'留到之后再安排'}))};
   }
   function recommendation(state) {
-    return orderedTasks(state).find(t=>t.index<3&&t.stoppedOn!==state.date) || null;
+    return orderedTasks(state).find(t=>t.index<total(t)&&t.stoppedOn!==state.date) || null;
   }
   function displayedTask(state) {
     return state.tasks.find(t=>t.id===state.selected) || recommendation(state) || orderedTasks(state)[0] || null;
@@ -126,7 +164,7 @@
       }
       case 'START': {
         let s=bind(state);const task=s.tasks.find(t=>t.id===s.selected);
-        if(!task || (task.index===3&&!task.aux))return state;
+        if(!task || finished(task))return state;
         s=step(s,'OPEN',{id:s.selected});return step(s,'BEGIN');
       }
       case 'ASSIST':return step(bind(state),'HELP');
@@ -139,7 +177,8 @@
         const origin=continuing?state.supportTask:state.selected;
         const s=step(state,'SUPPORT');s.supportTask=origin||null;
         const next=step(s,'ACTIVITY',{kind:action.kind||'rest'});
-        if(continuing&&state.support&&next.support)next.support.startedAt=state.support.startedAt;
+        if(continuing&&state.support&&next.support){next.support.startedAt=state.support.startedAt;if(state.support.minutes)next.support.minutes=state.support.minutes;}
+        else if(next.support&&int(action.minutes,1,60))next.support.minutes=action.minutes;
         return next;
       }
       case 'RESUME_WORK':
@@ -169,6 +208,12 @@
     if(level>=3) return null;
     if(level===1) return {title:'在当前材料中，标出一句让你卡住的话。',detail:'换一种办法：如果找不到材料，就写下你缺少什么。先明确障碍，不必解决它。',auxiliary:true,continuation:false};
     if(level===2) return {title:'把刚才的困难写成一句求助问题。',detail:'例如：“我已经找到这份材料，但不确定接下来要做什么。”可以带给老师或同学，也可以先停下。',auxiliary:true,continuation:false};
+    if (task.plan) {
+      const step = task.plan.steps[task.index];
+      if (!step) return null;
+      const title = reason === 'unclear' ? '把这一步里不明白的地方写成一个问题。' : step.small || '打开这一步需要的材料，只做开头的一小部分。';
+      return { title, custom: reason !== 'unclear' && !step.key && !!step.small, detail: {smaller:'先做到这里就可以，之后再接回原来的步骤。',unclear:'先找到具体不清楚的地方。需要解释时，可以带着这句话向老师或同学求助。',time:'这次只尝试一个小动作。时间到了可以暂停，位置会保留。'}[reason], auxiliary: true, continuation: false };
+    }
     const detail = {
       smaller: '先做到这里就可以，之后再接回原来的步骤。',
       unclear: '先找到具体不清楚的地方。需要解释时，可以带着这句话向老师或同学求助。',
@@ -180,15 +225,21 @@
     const task = state.tasks.find(t => t.id === id);
     if (!task) return null;
     if (task.aux) return suggestion(state, id, task.aux,task.auxLevel || 0);
+    if (task.plan) {
+      const step = task.plan.steps[task.index];
+      if (!step) return { title:'这个任务的步骤都做完了。', detail:'记得确认已经提交。', auxiliary:false, continuation:true };
+      return { title:step.title, detail:'', custom:!step.key, auxiliary:false, continuation:false };
+    }
     const [title, detail] = CATALOG[id].steps[task.index];
     return { title:task.remainder || title, detail, auxiliary: false, continuation: task.index === 3 };
   }
   function deadlineLabel(state, id) {
-    const days = Math.round((Date.parse(CATALOG[id].due + 'T12:00:00Z') - Date.parse(state.date + 'T12:00:00Z')) / 86400000);
+    const due = info(state, id).due;
+    const days = Math.round((Date.parse(due + 'T12:00:00Z') - Date.parse(state.date + 'T12:00:00Z')) / 86400000);
     if (days < 0) return '已逾期 ' + -days + ' 天';
     if (days === 0) return '今天截止';
     if (days === 1) return '明天截止';
-    const [, m, d] = CATALOG[id].due.split('-');
+    const [, m, d] = due.split('-');
     return Number(m) + ' 月 ' + Number(d) + ' 日截止';
   }
   function transition(state, action) {
@@ -197,12 +248,17 @@
     const s = { ...state, support: state.support ? {...state.support} : null,
       tasks: state.tasks.map(t => ({ ...continuity(), ...t, timing: {...(t.timing || freshTiming())} })) };
     let task = s.tasks.find(t => t.id === s.selected);
-    if(['OPEN','TODAY','ADD_PAGE','HELP','SUPPORT','ADVANCE','OVERDUE','PLAN_PAGE','PAUSE_PAGE','OVERVIEW','STOP'].includes(action.type)) {
+    if(['ADD_PLAN','OPEN','TODAY','ADD_PAGE','HELP','SUPPORT','ADVANCE','OVERDUE','PLAN_PAGE','PAUSE_PAGE','OVERVIEW','STOP'].includes(action.type)) {
       s.tasks.forEach(t=>pauseTiming(t,now));
       s.support=null;
     }
     switch (action.type) {
       case 'ESTIMATE':
+        if(task?.plan && !task.aux) {
+          const m=action.range?.[0];
+          if(!MINUTES.includes(m) || !task.plan.steps[task.index]) return state;
+          task.plan={...task.plan,steps:task.plan.steps.map((x,i)=>i===task.index?{...x,minutes:m}:x)}; break;
+        }
         if(!task || !validRange(action.range)) return state;
         task.estimate=[...action.range]; break;
       case 'TIMER_SHOW': if(!task) return state; task.timing.visible=true; break;
@@ -252,6 +308,27 @@
       case 'ADD_PAPER':
         if (!s.tasks.some(t => t.id === 'paper')) s.tasks.push(entry('paper'));
         s.view = 'today'; break;
+      case 'ADD_PLAN': {
+        if (!validPlan(action.plan)) return state;
+        const added = {...entry('paper'), plan: copyPlan(action.plan), index: action.plan.skipped};
+        s.tasks = [...s.tasks.filter(t=>t.id!=='paper'), added];
+        if (s.selected === 'paper') s.selected = null;
+        s.supportTask = null; s.view = 'today'; break;
+      }
+      case 'EDIT_PLAN': {
+        const target = s.tasks.find(t=>t.id===action.id);
+        if (!target?.plan || !validSteps(action.steps)) return state;
+        // Finished steps stay where they are; only the remaining ones can change.
+        const done = target.plan.steps.slice(0, target.index);
+        if (!done.every((x,i) => action.steps[i]?.id === x.id)) return state;
+        const changed = target.plan.steps[target.index]?.id !== action.steps[target.index]?.id;
+        target.plan = {...target.plan, steps: copySteps(action.steps)};
+        if (changed) {
+          Object.assign(target,{aux:null,started:false,helpAttempts:0,auxLevel:0,estimate:null,timing:freshTiming()});
+          if (s.view === 'help' && s.selected === target.id) s.view = 'step';
+        }
+        break;
+      }
       case 'HELP': if (!task) return state; s.view = 'help'; break;
       case 'ADOPT':
         if (!task || !REASONS.includes(action.reason) || task.helpAttempts>=3) return state;
@@ -259,21 +336,24 @@
         task.aux = action.reason; task.started = false; task.touched = true;
         task.timing=freshTiming(); task.estimate=null; s.support=null; s.view = 'step'; break;
       case 'BEGIN':
-        if (!task || (task.index === 3 && !task.aux)) return state;
+        if (!task || finished(task)) return state;
         task.started = true; task.touched = true; break;
       case 'FINISH':
         if (!task || !task.started || s.view!=='step') return state;
         s.petCredits=creditsFor(state);
-        s.petCredits[task.id]=Math.max(s.petCredits[task.id],Math.min(30,task.index*10+(task.aux?5:10)));
+        if(!task.plan) s.petCredits[task.id]=Math.max(s.petCredits[task.id],Math.min(30,task.index*10+(task.aux?5:10)));
         task.lastDone=currentStep(s,task.id).title;task.note='';
         if (task.aux) {
-          if(task.auxLevel===0 && task.index===0 && ['smaller','time'].includes(task.aux))
+          if(!task.plan && task.auxLevel===0 && task.index===0 && ['smaller','time'].includes(task.aux))
             task.remainder={paper:'进入课程页面，找到作业要求。',stats:'打开已找到的练习，定位第一道题。',reading:task.aux==='time'?'打开已找到的文章，停在第一页。':'在阅读清单中找到文章，打开第一页。'}[task.id];
           if(task.auxLevel===0 && task.id==='reading' && task.index===1 && task.aux==='smaller')
             task.remainder='接着读摘要的第一段。';
           task.aux = null;
         }
-        else if (task.index < 3) {task.index++;task.remainder=null;task.helpAttempts=0;task.auxLevel=0;}
+        else if (task.index < total(task)) {
+          task.index++;task.remainder=null;task.helpAttempts=0;task.auxLevel=0;
+          if(task.plan) s.petCredits[task.id]=Math.max(s.petCredits[task.id],planCredit(task));
+        }
         task.started = false; task.touched = true; task.timing=freshTiming(); task.estimate=null; break;
       case 'ADVANCE': {
         if (s.date >= '2099-12-31') return state;
@@ -293,13 +373,14 @@
     if (!Array.isArray(s.tasks) || s.tasks.length > 3 || !['today', 'step', 'add', 'help','support','activity','recover','plan','pause','overview'].includes(s.view)) return false;
     if(s.dailyPlan!=null && (!validDate(s.dailyPlan.date) || ![15,30,60].includes(s.dailyPlan.capacity))) return false;
     if(s.support!==undefined && s.support!==null &&
-      (!ACTIVITIES.includes(s.support.kind) || !Number.isInteger(s.support.stage) || s.support.stage<0 || s.support.stage>2 || !validTime(s.support.startedAt))) return false;
+      ((s.support.minutes!==undefined&&!int(s.support.minutes,1,60)) || !ACTIVITIES.includes(s.support.kind) || !Number.isInteger(s.support.stage) || s.support.stage<0 || s.support.stage>2 || !validTime(s.support.startedAt))) return false;
     if(['activity','recover'].includes(s.view) && !s.support) return false;
     const seen = new Set();
     for (const t of s.tasks) {
-      if (!t || typeof t.id !== 'string' || !Object.hasOwn(CATALOG, t.id) || seen.has(t.id) || !Number.isInteger(t.index) || t.index < 0 || t.index > 3 ||
+      if (t?.plan !== undefined && (t.id !== 'paper' || !validPlan(t.plan))) return false;
+      if (!t || typeof t.id !== 'string' || !Object.hasOwn(CATALOG, t.id) || seen.has(t.id) || !Number.isInteger(t.index) || t.index < 0 || t.index > total(t) ||
           !(t.aux === null || REASONS.includes(t.aux)) || typeof t.started !== 'boolean' || typeof t.touched !== 'boolean' ||
-          (t.index === 3 && !t.aux && t.started)) return false;
+          (finished(t) && t.started)) return false;
       seen.add(t.id);
       for(const field of ['note','lastDone']) if(t[field]!==undefined && (typeof t[field]!=='string'||t[field].length>160)) return false;
       if(t.remainder!=null && (typeof t.remainder!=='string'||t.remainder.length>160)) return false;
@@ -330,9 +411,9 @@
           const state = { version: 1, date: parsed.date, selected: parsed.selected, view: parsed.view, petCredits:creditsFor(parsed),
             supportTask:parsed.supportTask===undefined&&['support','activity','recover'].includes(parsed.view)?parsed.selected:(parsed.supportTask||null),
             dailyPlan:parsed.dailyPlan?{date:parsed.dailyPlan.date,capacity:parsed.dailyPlan.capacity}:null,
-            support: parsed.support ? {kind:parsed.support.kind,stage:parsed.support.stage,startedAt:parsed.support.startedAt} : null,
+            support: parsed.support ? {kind:parsed.support.kind,stage:parsed.support.stage,startedAt:parsed.support.startedAt,...(parsed.support.minutes?{minutes:parsed.support.minutes}:{})} : null,
             tasks: parsed.tasks.map(t => ({ ...continuity(),note:t.note||'',lastDone:t.lastDone||'',remainder:t.remainder||null,stoppedOn:t.stoppedOn||null,helpAttempts:t.helpAttempts||0,auxLevel:t.auxLevel||0,id: t.id, index: t.index, aux: t.aux, started: t.started, touched: t.touched,
-              estimate: t.estimate ? [...t.estimate] : null, timing: t.timing ? {
+              ...(t.plan?{plan:copyPlan(t.plan)}:{}), estimate: t.estimate ? [...t.estimate] : null, timing: t.timing ? {
                 elapsedMs:t.timing.elapsedMs,runningSince:t.timing.runningSince,visible:t.timing.visible
               } : freshTiming() })) };
           return { state, mode, notice: '' };
@@ -355,5 +436,5 @@
       }
     };
   }
-  return { STORAGE_KEY, CATALOG, RANGES, growth, companion, displayedTask, recommendation, dailyAdvice, estimate, elapsed, initialState, transition, orderedTasks, currentStep, suggestion, deadlineLabel, createPersistence };
+  return { STORAGE_KEY, CATALOG, RANGES, MINUTES, info, total, finished, growth, companion, displayedTask, recommendation, dailyAdvice, estimate, elapsed, initialState, transition, orderedTasks, currentStep, suggestion, deadlineLabel, createPersistence };
 });

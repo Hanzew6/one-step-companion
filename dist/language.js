@@ -8,7 +8,11 @@
   try { if(localStorage.getItem(key)==='en') language='en'; } catch {}
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   function english(value) {
-    return value.replace(/再得 (\d+) XP 解锁「([^」]+)」/g,(_,xp,name)=>'Earn '+xp+' XP to unlock '+(dictionary[name]||name))
+    // A whole sentence with its own translation wins over piece-by-piece replacement.
+    if(Object.hasOwn(dictionary,value)) return dictionary[value];
+    return value.replace(/(\d+) 字课程论文/g,'$1-word course essay')
+      .replace(/第 (\d+)\/(\d+) 步(?!记)/g,'Step $1 of $2')
+      .replace(/再得 (\d+) XP 解锁「([^」]+)」/g,(_,xp,name)=>'Earn '+xp+' XP to unlock '+(dictionary[name]||name))
       .replace(/Lv\.(\d+) 解锁/g,(_,level)=>'Unlocks at Lv.'+level)
       .replace(/(\d+) 月 (\d+) 日(截止)?/g, (_,m,d,due) => (due?'Due ':'')+months[Number(m)-1]+' '+d)
       .replace(/已逾期 (\d+) 天/g, (_,d)=>d+' '+(d==='1'?'day':'days')+' overdue')
@@ -20,7 +24,9 @@
     let pair = record.get(field);
     if(!pair || (current!==pair.zh && current!==pair.en)) {
       if(!/[\u3400-\u9fff]/.test(current)) return;
-      pair={zh:current,en:english(current)}; record.set(field,pair);
+      // Text built with its own English (data-en) uses exactly that.
+      const given=field==='text'?node.parentElement?.getAttribute('data-en'):node.getAttribute('data-en-'+field);
+      pair={zh:current,en:given ?? english(current)}; record.set(field,pair);
     }
     if(current!==pair[language]) write(pair[language]);
   }

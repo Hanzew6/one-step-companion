@@ -300,3 +300,60 @@ test('coercible or duplicate restored ids recover instead of creating unopenable
     assert.equal(state.view,'step');
   }
 });
+
+// ---- an assignment the student adds (prepared course-essay steps) ----
+const A = require('../dist/assignment.js');
+const answers = extra => ({course:'教育心理学',words:1500,due:'2026-11-03',time:'23:59',difficulty:null,progress:null,hours:'estimate',length:25,rest:5,...extra});
+const added = extra => use(M.initialState(),'ADD_PLAN',{plan:A.buildPlan(answers(extra))});
+const essay = s => s.tasks.find(t=>t.id==='paper');
+const startEssay = s => use(use(s,'OPEN',{id:'paper'}),'START');
+test('a short description is read in Chinese or English; unknown wording stays blank',()=>{
+  for(const text of [A.VOICE.zh,A.VOICE.en,'1500 字教育心理学论文，11 月 3 日 23:59 截止'])
+    assert.deepEqual(A.parse(text,'2026-11-01'),{course:'教育心理学',words:1500,due:'2026-11-03',time:'23:59'});
+  assert.equal(A.parse('a 2,000 word essay due 12 November 5:00 pm','2026-11-01').due,'2026-11-12');
+  assert.deepEqual(A.parse('论文下周五交','2026-11-01'),{course:'',words:null,due:'',time:''});
+  assert.equal(A.parse('论文 2月30日交','2026-11-01').due,'');
+});
+test('answers create fifteen steps and mark earlier ones done without XP',()=>{
+  assert.equal(essay(added()).plan.steps.length,15);
+  assert.equal(M.orderedTasks(added())[0].id,'paper');
+  assert.equal(M.deadlineLabel(added(),'paper'),'11 月 3 日截止');
+  for(const [progress,done] of Object.entries(A.DONE)){
+    const s=added({progress});assert.equal(essay(s).index,done);assert.equal(M.growth(s).xp,0);
+  }
+});
+test('typed time choices of any length are saved',()=>{
+  const s=added({hours:340/60,length:37,rest:7});
+  const loaded=M.createPersistence(()=>memory(JSON.stringify(s))).load();
+  assert.equal(loaded.notice,'');assert.deepEqual([essay(loaded.state).plan.length,essay(loaded.state).plan.rest],[37,7]);
+  for(const bad of [{length:0},{length:121},{rest:61},{hours:0},{hours:101}])assert.equal(essay(added(bad)),undefined);
+});
+test('the whole assignment is worth thirty XP shared across the remaining steps',()=>{
+  let s=startEssay(added({progress:'sources'}));
+  for(let i=3;i<15;i++){s=use(s,'FINISH');assert.ok(M.growth(s).xp<=30);s=use(s,'START');}
+  assert.equal(essay(s).index,15);assert.equal(M.growth(s).xp,30);assert.ok(M.finished(essay(s)));
+  assert.deepEqual(use(s,'START'),s);
+});
+test('steps can be changed, but finished ones stay and deleting gives no XP',()=>{
+  let s=startEssay(added());s=use(s,'FINISH');
+  const steps=essay(s).plan.steps;
+  assert.deepEqual(use(s,'EDIT_PLAN',{id:'paper',steps:[...steps].reverse()}),s);
+  const kept=use(s,'EDIT_PLAN',{id:'paper',steps:steps.slice(0,2)});
+  assert.equal(essay(kept).plan.steps.length,2);assert.equal(M.growth(kept).xp,M.growth(s).xp);
+  s=use(use(s,'START'),'TIMER_START',{now:1000});
+  const swapped=[steps[0],steps[2],steps[1],...steps.slice(3)];
+  s=use(s,'EDIT_PLAN',{id:'paper',steps:swapped});
+  assert.equal(essay(s).started,false);assert.equal(essay(s).timing.runningSince,null);
+});
+test('an added assignment, its edits and a timed break survive a reload',()=>{
+  let s=startEssay(added());
+  const steps=essay(s).plan.steps.map((x,i)=>i?x:{...x,key:null,small:'',title:'自己改过的第一步',minutes:45});
+  s=use(use(s,'EDIT_PLAN',{id:'paper',steps}),'REST',{minutes:10,now:5000});
+  const loaded=M.createPersistence(()=>memory(JSON.stringify(s))).load();
+  assert.equal(loaded.notice,'');assert.equal(essay(loaded.state).plan.steps[0].title,'自己改过的第一步');
+  assert.equal(loaded.state.support.minutes,10);
+  assert.deepEqual(M.estimate(loaded.state,'paper'),[45,45]);
+  const broken=JSON.parse(JSON.stringify(s));essay(broken).plan.steps[0].title='';
+  assert.ok(M.createPersistence(()=>memory(JSON.stringify(broken))).load().notice);
+});
+
