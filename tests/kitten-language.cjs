@@ -16,7 +16,7 @@ const target = process.env.PET_DEMO_URL || 'http://kitten.test/index.html';
     const pet=p.locator('#pet-character'), art=p.locator('#kitten-art');
     const click=action=>p.locator('[data-pet="'+action+'"]:visible').first().click();
     for(const mood of ['idle','wave','stretch','sleep']) {
-      if(mood==='sleep'){await pet.click();await p.locator('[data-action=rest]').click();}
+      if(mood==='sleep'){await click('step');await p.locator('[data-action=rest]').click();}
       else if(mood!=='idle'){await p.locator('#pet-menu-toggle').click();await click(mood);}
       await art.evaluate(el=>el.decode());
       assert((await art.getAttribute('src')).endsWith(mood+'.webp'));

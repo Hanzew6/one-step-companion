@@ -29,6 +29,7 @@ const output = path.resolve(__dirname, '../test-results/screenshots');
     await page.screenshot({path:path.join(output,'pet-desktop.png')});
     console.log('PASS current-step preview does not mutate task selection');
 
+    await page.locator('#pet-character').click();
     const action = name => page.locator(`#app [data-action="${name}"]`).click();
     const popupBox = () => page.locator('#pet-popup').boundingBox();
     const box = await popupBox();
@@ -40,7 +41,7 @@ const output = path.resolve(__dirname, '../test-results/screenshots');
     await action('finish');
     assert.equal((await state()).tasks.find(t=>t.id==='stats').index, 1);
     assert.match(await page.locator('#app').innerText(), /圈出已经给出的条件/);
-    await menu(); await page.screenshot({path:path.join(output,'pet-menu.png')}); await click('open');
+    await menu(); await page.screenshot({path:path.join(output,'pet-menu.png')}); await page.keyboard.press('Escape'); await click('open');
     await page.locator('[data-action="pick:reading"]').click();
     await click('step');
     assert.match(await page.locator('#app').innerText(), /找到这次要读的文章/);
@@ -89,7 +90,7 @@ const output = path.resolve(__dirname, '../test-results/screenshots');
     await page.keyboard.press('Escape');
     console.log('PASS drag does not trigger click; keyboard opens and navigates menu');
 
-    await page.reload(); await menu(); await click('open');
+    await page.reload(); await page.locator('#pet-character').click(); await click('open');
     await page.screenshot({path:path.join(output,'pet-main-window.png')});
     await click('dismiss');
     for (const width of [320,390,760,1024]) {
@@ -99,6 +100,7 @@ const output = path.resolve(__dirname, '../test-results/screenshots');
       await page.locator('#pet-menu-toggle').click();
       const bounds = await page.locator('#pet-menu').boundingBox();
       assert(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width, 'menu outside viewport '+width);
+      await page.keyboard.press('Escape'); await page.locator('#pet-character').click();
       await click('open');
       assert(await page.locator('#task-list').isVisible());
       const popup = await page.locator('#pet-popup').boundingBox();

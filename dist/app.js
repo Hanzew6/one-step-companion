@@ -35,7 +35,7 @@
  function persist(){const result=persistence.save(state);if(result.notice)storageNotice=result.notice;const box=document.getElementById('storage-notice');box.hidden=!storageNotice;box.textContent=storageNotice;}
  function disk(range,full=15,planned=false){
   const point=n=>{const a=Math.min(n,full-.001)/full*Math.PI*2;return `${(30+24*Math.sin(a)).toFixed(3)} ${(30-24*Math.cos(a)).toFixed(3)}`;};
-  const sector=(a,b)=>`M30 30 L${point(a)} A24 24 0 ${b-a>7.5?1:0} 1 ${point(b)} Z`;
+  const sector=(a,b)=>`M30 30 L${point(a)} A24 24 0 ${b-a>full/2?1:0} 1 ${point(b)} Z`;
   return `<svg class="estimate-dial" viewBox="0 0 60 60" role="img" data-range="${range}" ${planned?`aria-label="预计 ${range[0]} 分钟" data-en-aria-label="Estimated ${range[0]} min"`:`aria-label="预计 ${range[0]} 到 ${range[1]} 分钟，一圈 15 分钟，斜纹表示浮动范围"`}><defs><pattern id="range-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width="3" height="3" fill="#ddd2e9"/><path d="M0 0V3" stroke="#ad98c6" stroke-width="1"/></pattern></defs><circle cx="30" cy="30" r="24" fill="#eee9f4"/><path d="${sector(0,range[0])}" fill="#a18bbf"/><path d="${sector(range[0],range[1])}" fill="url(#range-hatch)"/><circle cx="30" cy="30" r="1.2" fill="#776087"/></svg>`;
  }
  function planning(){

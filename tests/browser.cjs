@@ -37,7 +37,7 @@ const click=async(p,a)=>{if(['tomorrow','overdue','reset'].includes(a)&&!await p
    await click(p,'finish');assert.match(await p.locator('#work-title').textContent(),/已找到/);
    assert.equal((await saved(p)).tasks[0].index,0);
    const titles=[];for(let i=0;i<2;i++){await click(p,'help');titles.push(await p.locator('.suggestion h3').textContent());await click(p,'adopt');await click(p,'finish');}
-   assert.notEqual(titles[0],titles[1]);await click(p,'help');assert.equal(await p.locator('[data-action="adopt"]').count(),0);assert.match(await p.locator('#work-area').textContent(),/老师|同学/);
+   assert.notEqual(titles[0],titles[1]);await click(p,'help');assert.equal(await p.locator('[data-action="adopt"]').count(),0);assert.match(await p.locator('#work-title').textContent(),/找人聊聊/);assert(await p.locator('[data-action="rest"]').isVisible());assert.equal((await saved(p)).tasks[0].index,0);
   });
   await check('rest begins inline, returns directly and remains independent for a preview or empty list',async()=>{
    const p=await page();await click(p,'rest');assert.equal(await p.locator('.rest-panel').count(),1);assert.equal((await saved(p)).selected,null);

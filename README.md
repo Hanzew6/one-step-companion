@@ -75,4 +75,4 @@ node server.cjs
 node --test tests/model.test.cjs
 ```
 
-浏览器测试需要 Node.js 20.9 或更高版本、Google Chrome 和开发依赖。在仓库目录运行 `npm install`，保持本地服务器在默认端口运行，再从另一个终端运行 `npm run test:ui`。测试截图写入已被 Git 忽略的 `test-results/`。
+浏览器测试需要 Node.js 20.9 或更高版本、Google Chrome 和开发依赖。在仓库目录运行 `npm install`，再运行 `npm run test:ui`。测试会自动启动并关闭使用空闲端口的项目服务器，检查全部八组浏览器流程（包括添加任务及时间圆盘），无需手动启动服务。测试截图写入已被 Git 忽略的 `test-results/`。
